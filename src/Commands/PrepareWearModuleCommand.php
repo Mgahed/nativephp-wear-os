@@ -48,6 +48,8 @@ class PrepareWearModuleCommand extends Command
             '{{VERSION_NAME}}' => $versionName,
         ]);
 
+        $this->copyLauncherIcons($androidRoot.'/app/src/main/res', $targetDir.'/src/main/res');
+
         // Write default offline screen/theme config into :wear assets
         $assetsDir = $targetDir.'/src/main/assets';
         File::ensureDirectoryExists($assetsDir);
@@ -66,6 +68,39 @@ class PrepareWearModuleCommand extends Command
         $this->components->info("Wear OS module [:wear] prepared for {$applicationId}.");
 
         return self::SUCCESS;
+    }
+
+    private function copyLauncherIcons(string $appResDir, string $wearResDir): void
+    {
+        if (! is_dir($appResDir)) {
+            return;
+        }
+
+        foreach (File::directories($appResDir) as $dir) {
+            $name = basename($dir);
+            if (! str_starts_with($name, 'mipmap-')) {
+                continue;
+            }
+
+            $dest = $wearResDir.'/'.$name;
+            File::ensureDirectoryExists($dest);
+            foreach (File::files($dir) as $file) {
+                if (str_starts_with($file->getFilename(), 'ic_launcher')) {
+                    File::copy($file->getPathname(), $dest.'/'.$file->getFilename());
+                }
+            }
+        }
+
+        $drawableSrc = $appResDir.'/drawable';
+        if (is_dir($drawableSrc)) {
+            $drawableDest = $wearResDir.'/drawable';
+            File::ensureDirectoryExists($drawableDest);
+            foreach (File::files($drawableSrc) as $file) {
+                if (str_starts_with($file->getFilename(), 'ic_launcher')) {
+                    File::copy($file->getPathname(), $drawableDest.'/'.$file->getFilename());
+                }
+            }
+        }
     }
 
     /**

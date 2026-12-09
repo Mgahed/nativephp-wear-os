@@ -17,6 +17,21 @@ data class WearListItem(
     val title: String,
     val subtitle: String = "",
     val badge: String = "",
+    val action: String = "",
+    val navigateTo: String = "",
+    val payload: Map<String, Any> = emptyMap(),
+)
+
+data class WearDeckCard(
+    val id: String,
+    val title: String = "",
+    val text: String = "",
+    val subtitle: String = "",
+    val count: Int = 1,
+    val target: Int = 1,
+    val mode: String = "decrement",
+    val action: String = "card.tap",
+    val payload: Map<String, Any> = emptyMap(),
 )
 
 data class WearScreen(
@@ -26,6 +41,7 @@ data class WearScreen(
     val type: String = "info",
     val body: String = "",
     val items: List<WearListItem> = emptyList(),
+    val cards: List<WearDeckCard> = emptyList(),
     val count: Int = 0,
     val target: Int = 33,
     val action: String = "counter.increment",
@@ -105,6 +121,29 @@ object WatchStateStore {
                                 title = itemObj.optString("title", ""),
                                 subtitle = itemObj.optString("subtitle", ""),
                                 badge = itemObj.optString("badge", ""),
+                                action = itemObj.optString("action", ""),
+                                navigateTo = itemObj.optString("navigate_to", ""),
+                                payload = jsonObjectToMap(itemObj.optJSONObject("payload")),
+                            )
+                        )
+                    }
+                }
+                val cardsArr = obj.optJSONArray("cards") ?: JSONArray()
+                val cards = buildList {
+                    for (j in 0 until cardsArr.length()) {
+                        val cardObj = cardsArr.optJSONObject(j) ?: continue
+                        val targetVal = cardObj.optInt("target", 1).coerceAtLeast(1)
+                        add(
+                            WearDeckCard(
+                                id = cardObj.optString("id", "card_$j"),
+                                title = cardObj.optString("title", ""),
+                                text = cardObj.optString("text", ""),
+                                subtitle = cardObj.optString("subtitle", ""),
+                                count = cardObj.optInt("count", targetVal).coerceAtLeast(0),
+                                target = targetVal,
+                                mode = cardObj.optString("mode", "decrement"),
+                                action = cardObj.optString("action", "card.tap"),
+                                payload = jsonObjectToMap(cardObj.optJSONObject("payload")),
                             )
                         )
                     }
@@ -117,6 +156,7 @@ object WatchStateStore {
                         type = obj.optString("type", "info"),
                         body = obj.optString("body", ""),
                         items = items,
+                        cards = cards,
                         count = obj.optInt("count", 0),
                         target = obj.optInt("target", 33).coerceAtLeast(1),
                         action = obj.optString("action", "counter.increment"),
@@ -132,6 +172,20 @@ object WatchStateStore {
             screens = screens,
             updatedAt = updatedAt,
         )
+    }
+
+    private fun jsonObjectToMap(obj: JSONObject?): Map<String, Any> {
+        if (obj == null) return emptyMap()
+        val map = mutableMapOf<String, Any>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = obj.opt(k)
+            if (v != null && v != JSONObject.NULL) {
+                map[k] = v
+            }
+        }
+        return map
     }
 
     private fun parseColor(hex: String, fallback: Long): Long {

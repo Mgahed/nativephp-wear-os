@@ -6,6 +6,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +28,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -33,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.Button
@@ -49,8 +60,12 @@ import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import androidx.wear.compose.material.Vignette
 import androidx.wear.compose.material.VignettePosition
+import androidx.wear.compose.navigation.SwipeDismissableNavHost
+import androidx.wear.compose.navigation.composable
+import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
@@ -68,7 +83,6 @@ class MainActivity : ComponentActivity() {
 private fun WearApp() {
     val context = LocalContext.current
     var state by remember { mutableStateOf(WatchStateStore.load(context)) }
-    var selectedScreenId by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(context) {
         val listener = { state = WatchStateStore.load(context) }
@@ -81,9 +95,6 @@ private fun WearApp() {
         sendActionToPhone(context, "sync.request", emptyMap())
     }
 
-    val activeScreen = state.screens.firstOrNull { it.id == selectedScreenId }
-        ?: state.screens.singleOrNull()
-
     val bgColor = Color(state.theme.background)
     val surfaceColor = Color(state.theme.surface)
     val primaryColor = Color(state.theme.primary)
@@ -91,94 +102,197 @@ private fun WearApp() {
     val onSurfaceColor = Color(state.theme.onSurface)
     val mutedColor = Color(state.theme.muted)
 
-    val listState = rememberScalingLazyListState()
+    val navController = rememberSwipeDismissableNavController()
 
-    Scaffold(
-        timeText = { TimeText() },
-        vignette = { Vignette(vignettePosition = VignettePosition.TopAndBottom) },
-        positionIndicator = { PositionIndicator(scalingLazyListState = listState) },
+    SwipeDismissableNavHost(
+        navController = navController,
+        startDestination = "home",
         modifier = Modifier
             .fillMaxSize()
             .background(bgColor),
     ) {
-        if (activeScreen != null) {
-            ScreenDetailView(
-                screen = activeScreen,
-                canGoBack = state.screens.size > 1,
-                onBack = { selectedScreenId = null },
-                surfaceColor = surfaceColor,
-                primaryColor = primaryColor,
-                accentColor = accentColor,
-                onSurfaceColor = onSurfaceColor,
-                mutedColor = mutedColor,
-                listState = listState,
-                onSendAction = { action, payload ->
-                    sendActionToPhone(context, action, payload)
-                },
-            )
-        } else {
-            ScalingLazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                item {
-                    Text(
-                        text = state.appName,
-                        color = accentColor,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
+        composable("home") {
+            val singleScreen = state.screens.singleOrNull()
+            if (singleScreen != null) {
+                ScreenScaffold(
+                    screen = singleScreen,
+                    surfaceColor = surfaceColor,
+                    primaryColor = primaryColor,
+                    accentColor = accentColor,
+                    onSurfaceColor = onSurfaceColor,
+                    mutedColor = mutedColor,
+                    onNavigate = { targetId -> navController.navigate("screen/$targetId") },
+                    onSendAction = { action, payload ->
+                        sendActionToPhone(context, action, payload)
+                    },
+                )
+            } else {
+                val listState = rememberScalingLazyListState()
+                Scaffold(
+                    timeText = { TimeText() },
+                    vignette = { Vignette(vignettePosition = VignettePosition.TopAndBottom) },
+                    positionIndicator = { PositionIndicator(scalingLazyListState = listState) },
+                ) {
+                    ScalingLazyColumn(
+                        state = listState,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 4.dp),
-                    )
-                }
-
-                items(state.screens, key = { it.id }) { screen ->
-                    Chip(
-                        onClick = { selectedScreenId = screen.id },
-                        label = {
+                            .fillMaxSize()
+                            .rotaryScroll(listState),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        item {
                             Text(
-                                text = screen.title,
-                                color = onSurfaceColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                text = state.appName,
+                                color = accentColor,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 4.dp),
                             )
-                        },
-                        secondaryLabel = if (screen.subtitle.isNotBlank()) {
-                            {
-                                Text(
-                                    text = screen.subtitle,
-                                    color = mutedColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        } else null,
-                        colors = ChipDefaults.chipColors(backgroundColor = surfaceColor),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                        }
+
+                        items(state.screens, key = { it.id }) { screen ->
+                            Chip(
+                                onClick = { navController.navigate("screen/${screen.id}") },
+                                label = {
+                                    Text(
+                                        text = screen.title,
+                                        color = onSurfaceColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                secondaryLabel = if (screen.subtitle.isNotBlank()) {
+                                    {
+                                        Text(
+                                            text = screen.subtitle,
+                                            color = mutedColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                } else null,
+                                colors = ChipDefaults.chipColors(backgroundColor = surfaceColor),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        item {
+                            Chip(
+                                onClick = { sendActionToPhone(context, "sync.request", emptyMap()) },
+                                label = { Text("Sync Now", color = mutedColor) },
+                                colors = ChipDefaults.chipColors(backgroundColor = surfaceColor),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 }
+            }
+        }
+
+        composable("screen/{screenId}") { backStackEntry ->
+            val screenId = backStackEntry.arguments?.getString("screenId")
+            val screen = state.screens.firstOrNull { it.id == screenId }
+            if (screen != null) {
+                ScreenScaffold(
+                    screen = screen,
+                    surfaceColor = surfaceColor,
+                    primaryColor = primaryColor,
+                    accentColor = accentColor,
+                    onSurfaceColor = onSurfaceColor,
+                    mutedColor = mutedColor,
+                    onNavigate = { targetId -> navController.navigate("screen/$targetId") },
+                    onSendAction = { action, payload ->
+                        sendActionToPhone(context, action, payload)
+                    },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ScreenDetailView(
+private fun ScreenScaffold(
     screen: WearScreen,
-    canGoBack: Boolean,
-    onBack: () -> Unit,
     surfaceColor: Color,
     primaryColor: Color,
     accentColor: Color,
     onSurfaceColor: Color,
     mutedColor: Color,
-    listState: androidx.wear.compose.foundation.lazy.ScalingLazyListState,
+    onNavigate: (String) -> Unit,
+    onSendAction: (String, Map<String, Any>) -> Unit,
+) {
+    val listState = rememberScalingLazyListState()
+    Scaffold(
+        timeText = { TimeText() },
+        vignette = { Vignette(vignettePosition = VignettePosition.TopAndBottom) },
+        positionIndicator = {
+            if (screen.type != "counter" && screen.type != "deck") {
+                PositionIndicator(scalingLazyListState = listState)
+            }
+        },
+    ) {
+        ScreenDetailView(
+            screen = screen,
+            surfaceColor = surfaceColor,
+            primaryColor = primaryColor,
+            accentColor = accentColor,
+            onSurfaceColor = onSurfaceColor,
+            mutedColor = mutedColor,
+            listState = listState,
+            onNavigate = onNavigate,
+            onSendAction = onSendAction,
+        )
+    }
+}
+
+@Composable
+private fun Modifier.rotaryScroll(listState: ScalingLazyListState): Modifier {
+    val focusRequester = remember { FocusRequester() }
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
+    return this
+        .onRotaryScrollEvent { event ->
+            coroutineScope.launch {
+                listState.scrollBy(event.verticalScrollPixels)
+            }
+            true
+        }
+        .focusRequester(focusRequester)
+        .focusable()
+}
+
+@Composable
+private fun ScreenDetailView(
+    screen: WearScreen,
+    surfaceColor: Color,
+    primaryColor: Color,
+    accentColor: Color,
+    onSurfaceColor: Color,
+    mutedColor: Color,
+    listState: ScalingLazyListState,
+    onNavigate: (String) -> Unit,
     onSendAction: (String, Map<String, Any>) -> Unit,
 ) {
     when (screen.type) {
+        "deck" -> {
+            DeckScreenView(
+                screen = screen,
+                surfaceColor = surfaceColor,
+                primaryColor = primaryColor,
+                accentColor = accentColor,
+                onSurfaceColor = onSurfaceColor,
+                mutedColor = mutedColor,
+                onSendAction = onSendAction,
+            )
+        }
+
         "counter" -> {
             var localCount by remember(screen.id, screen.count) { mutableIntStateOf(screen.count) }
             val progress = (localCount.toFloat() / screen.target.toFloat()).coerceIn(0f, 1f)
@@ -227,14 +341,6 @@ private fun ScreenDetailView(
                     ) {
                         Text(text = screen.label, color = Color.Black, fontWeight = FontWeight.Bold)
                     }
-                    if (canGoBack) {
-                        Spacer(Modifier.height(4.dp))
-                        Chip(
-                            onClick = onBack,
-                            label = { Text("Back", fontSize = 11.sp, color = mutedColor) },
-                            colors = ChipDefaults.chipColors(backgroundColor = Color.Transparent),
-                        )
-                    }
                 }
             }
         }
@@ -242,7 +348,9 @@ private fun ScreenDetailView(
         "list" -> {
             ScalingLazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .rotaryScroll(listState),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 item {
@@ -257,7 +365,13 @@ private fun ScreenDetailView(
                 }
                 items(screen.items) { item ->
                     Card(
-                        onClick = {},
+                        onClick = {
+                            if (item.navigateTo.isNotBlank()) {
+                                onNavigate(item.navigateTo)
+                            } else if (item.action.isNotBlank()) {
+                                onSendAction(item.action, item.payload)
+                            }
+                        },
                         backgroundPainter = CardDefaults.cardBackgroundPainter(
                             startBackgroundColor = surfaceColor,
                             endBackgroundColor = surfaceColor,
@@ -280,32 +394,15 @@ private fun ScreenDetailView(
                         }
                     }
                 }
-                if (canGoBack) {
-                    item {
-                        Chip(
-                            onClick = onBack,
-                            label = { Text("Back", color = onSurfaceColor) },
-                            colors = ChipDefaults.chipColors(backgroundColor = surfaceColor),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                } else {
-                    item {
-                        Chip(
-                            onClick = { onSendAction("sync.request", emptyMap()) },
-                            label = { Text("Sync Now", color = onSurfaceColor) },
-                            colors = ChipDefaults.chipColors(backgroundColor = surfaceColor),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
             }
         }
 
         else -> {
             ScalingLazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .rotaryScroll(listState),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 item {
@@ -340,25 +437,103 @@ private fun ScreenDetailView(
                         )
                     }
                 }
-                if (canGoBack) {
-                    item {
-                        Chip(
-                            onClick = onBack,
-                            label = { Text("Back", color = onSurfaceColor) },
-                            colors = ChipDefaults.chipColors(backgroundColor = surfaceColor),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeckScreenView(
+    screen: WearScreen,
+    surfaceColor: Color,
+    primaryColor: Color,
+    accentColor: Color,
+    onSurfaceColor: Color,
+    mutedColor: Color,
+    onSendAction: (String, Map<String, Any>) -> Unit,
+) {
+    if (screen.cards.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(text = screen.title, color = mutedColor, fontSize = 13.sp)
+        }
+        return
+    }
+
+    val pagerState = rememberPagerState(pageCount = { screen.cards.size })
+    val coroutineScope = rememberCoroutineScope()
+
+    HorizontalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxSize(),
+    ) { pageIndex ->
+        val card = screen.cards[pageIndex]
+        var localCount by remember(card.id, card.count) { mutableIntStateOf(card.count) }
+        val isDone = if (card.mode == "decrement") localCount <= 0 else localCount >= card.target
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "${pageIndex + 1} / ${screen.cards.size}" +
+                    if (card.title.isNotBlank()) " • ${card.title}" else "",
+                color = accentColor,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = card.text,
+                    color = onSurfaceColor,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            Button(
+                onClick = {
+                    if (isDone) return@Button
+                    val nextCount = if (card.mode == "decrement") (localCount - 1).coerceAtLeast(0) else localCount + 1
+                    localCount = nextCount
+                    val mergedPayload = card.payload.toMutableMap().apply {
+                        put("card_id", card.id)
+                        put("count", nextCount)
                     }
-                } else {
-                    item {
-                        Chip(
-                            onClick = { onSendAction("sync.request", emptyMap()) },
-                            label = { Text("Sync Now", color = onSurfaceColor) },
-                            colors = ChipDefaults.chipColors(backgroundColor = surfaceColor),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                    onSendAction(card.action, mergedPayload)
+
+                    val finishedNow = if (card.mode == "decrement") nextCount <= 0 else nextCount >= card.target
+                    if (finishedNow && pageIndex + 1 < screen.cards.size) {
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage(pageIndex + 1)
+                        }
                     }
-                }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    backgroundColor = if (isDone) surfaceColor else primaryColor,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth(0.75f)
+                    .height(38.dp),
+            ) {
+                Text(
+                    text = if (isDone) "✓" else "$localCount / ${card.target}",
+                    color = if (isDone) primaryColor else Color.Black,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }
