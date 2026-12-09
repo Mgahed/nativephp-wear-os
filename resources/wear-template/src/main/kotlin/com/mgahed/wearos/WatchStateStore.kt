@@ -1,6 +1,8 @@
 package com.mgahed.wearos
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -47,6 +49,8 @@ data class WearScreen(
     val action: String = "counter.increment",
     val label: String = "+1",
     val inMenu: Boolean = true,
+    val targetBearing: Float = 0f,
+    val targetLabel: String = "",
 )
 
 data class WearState(
@@ -79,7 +83,9 @@ object WatchStateStore {
             .apply()
 
         val snapshot = synchronized(listeners) { listeners.toList() }
-        snapshot.forEach { it() }
+        Handler(Looper.getMainLooper()).post {
+            snapshot.forEach { it() }
+        }
     }
 
     fun load(context: Context): WearState {
@@ -163,6 +169,8 @@ object WatchStateStore {
                         action = obj.optString("action", "counter.increment"),
                         label = obj.optString("label", "+1"),
                         inMenu = obj.optBoolean("in_menu", true),
+                        targetBearing = obj.optDouble("target_bearing", 0.0).toFloat(),
+                        targetLabel = obj.optString("target_label", ""),
                     )
                 )
             }

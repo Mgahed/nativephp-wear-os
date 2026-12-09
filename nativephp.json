@@ -20,6 +20,11 @@
             "name": "NativeWearOs.LaunchWatchApp",
             "android": "com.mgahed.plugins.wearos.WearOsFunctions.LaunchWatchApp",
             "description": "Ask connected Wear OS devices to open the companion watch app."
+        },
+        {
+            "name": "NativeWearOs.FlushPendingActions",
+            "android": "com.mgahed.plugins.wearos.WearOsFunctions.FlushPendingActions",
+            "description": "Return and clear any watch actions received while the phone app was closed."
         }
     ],
     "android": {

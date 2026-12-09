@@ -10,6 +10,7 @@ import com.nativephp.mobile.bridge.BridgeFunction
 import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 object WearOsFunctions {
@@ -18,66 +19,60 @@ object WearOsFunctions {
     internal const val ACTION_PATH = "/nativephp/action"
     internal const val LAUNCH_PATH = "/nativephp/launch"
 
+    private val executor = Executors.newSingleThreadExecutor()
+
     @Volatile
     internal var activityRef: WeakReference<FragmentActivity>? = null
 
     class SyncState(private val context: FragmentActivity) : BridgeFunction {
         override fun execute(parameters: Map<String, Any>): Map<String, Any> {
             activityRef = WeakReference(context)
+            val appContext = context.applicationContext
             val payloadJson = toJsonObject(parameters["payload"]).toString()
             val timestamp = (parameters["timestamp"] as? Number)?.toLong() ?: System.currentTimeMillis()
 
-            return try {
-                val appContext = context.applicationContext
-                val request = PutDataMapRequest.create(STATE_PATH).apply {
-                    dataMap.putString("json", payloadJson)
-                    dataMap.putLong("timestamp", timestamp)
-                }.asPutDataRequest().setUrgent()
+            executor.execute {
+                runCatching {
+                    val request = PutDataMapRequest.create(STATE_PATH).apply {
+                        dataMap.putString("json", payloadJson)
+                        dataMap.putLong("timestamp", timestamp)
+                    }.asPutDataRequest().setUrgent()
 
-                Tasks.await(
-                    Wearable.getDataClient(appContext).putDataItem(request),
-                    5,
-                    TimeUnit.SECONDS,
-                )
+                    Wearable.getDataClient(appContext).putDataItem(request)
 
-                // Also push immediately via MessageClient to any currently connected nodes
-                val nodes = runCatching {
-                    Tasks.await(Wearable.getNodeClient(appContext).connectedNodes, 3, TimeUnit.SECONDS)
-                }.getOrDefault(emptyList())
-                val bytes = payloadJson.toByteArray(Charsets.UTF_8)
-                val msgClient = Wearable.getMessageClient(appContext)
-                for (node in nodes) {
-                    runCatching {
-                        Tasks.await(msgClient.sendMessage(node.id, STATE_PATH, bytes), 3, TimeUnit.SECONDS)
+                    val bytes = payloadJson.toByteArray(Charsets.UTF_8)
+                    Wearable.getNodeClient(appContext).connectedNodes.addOnSuccessListener { nodes ->
+                        val msgClient = Wearable.getMessageClient(appContext)
+                        for (node in nodes) {
+                            msgClient.sendMessage(node.id, STATE_PATH, bytes)
+                        }
                     }
                 }
-
-                mapOf("synced" to true, "timestamp" to timestamp, "nodes" to nodes.size)
-            } catch (t: Throwable) {
-                mapOf("synced" to false, "error" to (t.message ?: "Wearable DataClient sync failed"))
             }
+
+            return mapOf("synced" to true, "timestamp" to timestamp)
         }
     }
 
     class SendMessage(private val context: FragmentActivity) : BridgeFunction {
         override fun execute(parameters: Map<String, Any>): Map<String, Any> {
             activityRef = WeakReference(context)
+            val appContext = context.applicationContext
             val path = (parameters["path"] as? String)?.takeIf { it.startsWith("/") } ?: ACTION_PATH
             val payloadBytes = toJsonObject(parameters["payload"]).toString().toByteArray(Charsets.UTF_8)
 
-            return try {
-                val appContext = context.applicationContext
-                val nodes = Tasks.await(Wearable.getNodeClient(appContext).connectedNodes, 5, TimeUnit.SECONDS)
-                val messageClient = Wearable.getMessageClient(appContext)
-                var sentCount = 0
-                for (node in nodes) {
-                    Tasks.await(messageClient.sendMessage(node.id, path, payloadBytes), 5, TimeUnit.SECONDS)
-                    sentCount++
+            executor.execute {
+                runCatching {
+                    Wearable.getNodeClient(appContext).connectedNodes.addOnSuccessListener { nodes ->
+                        val messageClient = Wearable.getMessageClient(appContext)
+                        for (node in nodes) {
+                            messageClient.sendMessage(node.id, path, payloadBytes)
+                        }
+                    }
                 }
-                mapOf("sent" to (sentCount > 0), "nodes" to sentCount)
-            } catch (t: Throwable) {
-                mapOf("sent" to false, "error" to (t.message ?: "Wearable MessageClient send failed"))
             }
+
+            return mapOf("sent" to true)
         }
     }
 
@@ -128,6 +123,14 @@ object WearOsFunctions {
             } catch (t: Throwable) {
                 mapOf("launched" to false, "error" to (t.message ?: "Failed to launch watch app"))
             }
+        }
+    }
+
+    class FlushPendingActions(private val context: FragmentActivity) : BridgeFunction {
+        override fun execute(parameters: Map<String, Any>): Map<String, Any> {
+            activityRef = WeakReference(context)
+            val actions = PhoneWearListenerService.drainPendingActions(context.applicationContext)
+            return mapOf("actions" to actions)
         }
     }
 

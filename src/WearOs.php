@@ -82,6 +82,35 @@ class WearOs
     }
 
     /**
+     * Flush any watch actions received while the phone app was closed and dispatch them as WatchActionReceived.
+     *
+     * @return int Number of flushed actions
+     */
+    public function flushPendingActions(): int
+    {
+        $res = $this->call('NativeWearOs.FlushPendingActions', [], ['actions' => []]);
+        $actions = $res['actions'] ?? [];
+        if (! is_array($actions)) {
+            return 0;
+        }
+
+        $count = 0;
+        foreach ($actions as $item) {
+            if (! is_array($item) || empty($item['action'])) {
+                continue;
+            }
+            \Mgahed\NativeWearOs\Events\WatchActionReceived::dispatch(
+                (string) $item['action'],
+                is_array($item['payload'] ?? null) ? $item['payload'] : [],
+                isset($item['sourceNodeId']) ? (string) $item['sourceNodeId'] : null,
+            );
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      * @param  array<string, mixed>  $fallback
      * @return array<string, mixed>
