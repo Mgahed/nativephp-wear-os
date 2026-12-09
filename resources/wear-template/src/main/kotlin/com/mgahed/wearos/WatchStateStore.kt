@@ -3,6 +3,7 @@ package com.mgahed.wearos
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.wear.tiles.TileService
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -81,6 +82,11 @@ object WatchStateStore {
             .putString(KEY_JSON, json)
             .putLong(KEY_UPDATED_AT, timestamp)
             .apply()
+
+        runCatching {
+            TileService.getUpdater(context.applicationContext)
+                .requestUpdate(NativeWearTileService::class.java)
+        }
 
         val snapshot = synchronized(listeners) { listeners.toList() }
         Handler(Looper.getMainLooper()).post {
