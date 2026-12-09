@@ -1,0 +1,60 @@
+{
+    "namespace": "NativeWearOs",
+    "bridge_functions": [
+        {
+            "name": "NativeWearOs.SyncState",
+            "android": "com.mgahed.plugins.wearos.WearOsFunctions.SyncState",
+            "description": "Sync JSON state and declarative watch screens to paired Wear OS devices via Wearable DataClient."
+        },
+        {
+            "name": "NativeWearOs.SendMessage",
+            "android": "com.mgahed.plugins.wearos.WearOsFunctions.SendMessage",
+            "description": "Send a one-off message to all connected Wear OS nodes via Wearable MessageClient."
+        },
+        {
+            "name": "NativeWearOs.GetConnectedNodes",
+            "android": "com.mgahed.plugins.wearos.WearOsFunctions.GetConnectedNodes",
+            "description": "Return a list of connected Wear OS watches (id, displayName, isNearby)."
+        },
+        {
+            "name": "NativeWearOs.LaunchWatchApp",
+            "android": "com.mgahed.plugins.wearos.WearOsFunctions.LaunchWatchApp",
+            "description": "Ask connected Wear OS devices to open the companion watch app."
+        }
+    ],
+    "android": {
+        "min_version": 29,
+        "dependencies": {
+            "implementation": [
+                "com.google.android.gms:play-services-wearable:18.2.0"
+            ]
+        },
+        "services": [
+            {
+                "name": "com.mgahed.plugins.wearos.PhoneWearListenerService",
+                "exported": true,
+                "intent_filters": [
+                    {
+                        "action": [
+                            "com.google.android.gms.wearable.MESSAGE_RECEIVED"
+                        ],
+                        "data": {
+                            "scheme": "wear",
+                            "host": "*",
+                            "pathPrefix": "/nativephp/action"
+                        }
+                    }
+                ]
+            }
+        ]
+    },
+    "ios": {
+        "min_version": "18.0"
+    },
+    "hooks": {
+        "pre_compile": "native-wear-os:prepare"
+    },
+    "events": [
+        "Mgahed\\NativeWearOs\\Events\\WatchActionReceived"
+    ]
+}
