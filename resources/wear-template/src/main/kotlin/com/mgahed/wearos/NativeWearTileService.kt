@@ -99,15 +99,17 @@ class NativeWearTileService : TileService() {
             primaryScreen?.title ?: state.appName
         }
 
-        val titleText = Text.Builder(context, headerLabel)
-            .setTypography(Typography.TYPOGRAPHY_CAPTION1)
-            .setColor(argb(theme.accent.toInt()))
-            .setMaxLines(1)
-            .build()
-
         val contentColumn = Column.Builder()
             .setWidth(expand())
             .setHorizontalAlignment(HORIZONTAL_ALIGN_CENTER)
+            .addContent(
+                Text.Builder(context, headerLabel)
+                    .setTypography(Typography.TYPOGRAPHY_CAPTION2)
+                    .setColor(argb(theme.accent.toInt()))
+                    .setMaxLines(1)
+                    .build()
+            )
+            .addContent(Spacer.Builder().setHeight(dp(5f)).build())
 
         if (primaryScreen != null) {
             when (primaryScreen.type) {
@@ -121,11 +123,11 @@ class NativeWearTileService : TileService() {
                             contentColumn.addContent(buildItemCard(context, item, theme, openAppClickable))
                         }
                     } else {
-                        // Smart 2-column grid (up to 3 rows = 6 items) for round watch screens
+                        // Compact 2-column grid (up to 3 rows = 6 items) sized to fit round watch screens
                         val rows = items.chunked(2)
                         rows.forEachIndexed { rowIdx, pair ->
                             if (rowIdx > 0) {
-                                contentColumn.addContent(Spacer.Builder().setHeight(dp(4f)).build())
+                                contentColumn.addContent(Spacer.Builder().setHeight(dp(3f)).build())
                             }
                             val rowBuilder = Row.Builder()
                                 .setWidth(expand())
@@ -162,7 +164,7 @@ class NativeWearTileService : TileService() {
                             Text.Builder(context, primaryScreen.body)
                                 .setTypography(Typography.TYPOGRAPHY_BODY2)
                                 .setColor(argb(theme.onSurface.toInt()))
-                                .setMaxLines(2)
+                                .setMaxLines(3)
                                 .build()
                         )
                     }
@@ -177,15 +179,29 @@ class NativeWearTileService : TileService() {
             )
         }
 
-        val actionChip = CompactChip.Builder(context, primaryScreen?.title ?: state.appName, openAppClickable, deviceParams)
-            .setChipColors(ChipColors(argb(theme.surface.toInt()), argb(theme.onSurface.toInt())))
+        val rootModifiers = Modifiers.Builder()
+            .setClickable(openAppClickable)
+            .setBackground(
+                Background.Builder()
+                    .setColor(argb(theme.background.toInt()))
+                    .build()
+            )
+            .setPadding(
+                Padding.Builder()
+                    .setStart(dp(18f))
+                    .setEnd(dp(18f))
+                    .setTop(dp(16f))
+                    .setBottom(dp(16f))
+                    .build()
+            )
             .build()
 
-        return PrimaryLayout.Builder(deviceParams)
-            .setResponsiveContentInsetEnabled(true)
-            .setPrimaryLabelTextContent(titleText)
-            .setContent(contentColumn.build())
-            .setPrimaryChipContent(actionChip)
+        return Box.Builder()
+            .setWidth(expand())
+            .setHeight(expand())
+            .setModifiers(rootModifiers)
+            .setHorizontalAlignment(HORIZONTAL_ALIGN_CENTER)
+            .addContent(contentColumn.build())
             .build()
     }
 
@@ -195,28 +211,34 @@ class NativeWearTileService : TileService() {
         theme: WearTheme,
         clickable: Clickable,
     ): LayoutElementBuilders.LayoutElement {
-        val isHighlighted = item.subtitle.isNotBlank()
+        val isHighlighted = item.highlighted || item.subtitle.isNotBlank()
+        val bgColor = if (isHighlighted) {
+            ((theme.primary.toInt() and 0x00FFFFFF) or 0x33000000)
+        } else {
+            theme.surface.toInt()
+        }
+
         val modifiers = Modifiers.Builder()
             .setClickable(clickable)
             .setBackground(
                 Background.Builder()
-                    .setColor(argb(theme.surface.toInt()))
-                    .setCorner(Corner.Builder().setRadius(dp(10f)).build())
+                    .setColor(argb(bgColor))
+                    .setCorner(Corner.Builder().setRadius(dp(9f)).build())
                     .build()
             )
             .setPadding(
                 Padding.Builder()
-                    .setStart(dp(6f))
-                    .setEnd(dp(6f))
-                    .setTop(dp(4f))
-                    .setBottom(dp(4f))
+                    .setStart(dp(4f))
+                    .setEnd(dp(4f))
+                    .setTop(dp(3f))
+                    .setBottom(dp(3f))
                     .build()
             )
 
         if (isHighlighted) {
             modifiers.setBorder(
                 Border.Builder()
-                    .setWidth(dp(1.2f))
+                    .setWidth(dp(1.4f))
                     .setColor(argb(theme.primary.toInt()))
                     .build()
             )
@@ -236,7 +258,7 @@ class NativeWearTileService : TileService() {
         if (item.badge.isNotBlank()) {
             inner.addContent(
                 Text.Builder(context, item.badge)
-                    .setTypography(Typography.TYPOGRAPHY_CAPTION1)
+                    .setTypography(Typography.TYPOGRAPHY_CAPTION2)
                     .setColor(argb((if (isHighlighted) theme.accent else theme.onSurface).toInt()))
                     .setMaxLines(1)
                     .build()
