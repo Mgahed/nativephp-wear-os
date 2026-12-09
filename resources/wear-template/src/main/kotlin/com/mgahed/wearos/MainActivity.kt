@@ -8,7 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -153,7 +153,7 @@ private fun WearApp() {
                             )
                         }
 
-                        items(state.screens, key = { it.id }) { screen ->
+                        items(state.screens.filter { it.inMenu }, key = { it.id }) { screen ->
                             Chip(
                                 onClick = { navController.navigate("screen/${screen.id}") },
                                 label = {
@@ -462,7 +462,7 @@ private fun DeckScreenView(
     val pagerState = rememberPagerState(pageCount = { screen.cards.size })
     val coroutineScope = rememberCoroutineScope()
 
-    HorizontalPager(
+    VerticalPager(
         state = pagerState,
         modifier = Modifier.fillMaxSize(),
     ) { pageIndex ->

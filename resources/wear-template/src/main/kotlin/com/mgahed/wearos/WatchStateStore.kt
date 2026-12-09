@@ -46,6 +46,7 @@ data class WearScreen(
     val target: Int = 33,
     val action: String = "counter.increment",
     val label: String = "+1",
+    val inMenu: Boolean = true,
 )
 
 data class WearState(
@@ -161,6 +162,7 @@ object WatchStateStore {
                         target = obj.optInt("target", 33).coerceAtLeast(1),
                         action = obj.optString("action", "counter.increment"),
                         label = obj.optString("label", "+1"),
+                        inMenu = obj.optBoolean("in_menu", true),
                     )
                 )
             }
