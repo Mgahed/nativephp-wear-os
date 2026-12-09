@@ -6,13 +6,20 @@ import androidx.wear.protolayout.ColorBuilders.argb
 import androidx.wear.protolayout.DeviceParametersBuilders
 import androidx.wear.protolayout.DimensionBuilders.dp
 import androidx.wear.protolayout.DimensionBuilders.expand
+import androidx.wear.protolayout.DimensionBuilders.weight
 import androidx.wear.protolayout.DimensionBuilders.wrap
 import androidx.wear.protolayout.LayoutElementBuilders
+import androidx.wear.protolayout.LayoutElementBuilders.Box
 import androidx.wear.protolayout.LayoutElementBuilders.Column
 import androidx.wear.protolayout.LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER
 import androidx.wear.protolayout.LayoutElementBuilders.Row
 import androidx.wear.protolayout.LayoutElementBuilders.Spacer
+import androidx.wear.protolayout.ModifiersBuilders.Background
+import androidx.wear.protolayout.ModifiersBuilders.Border
 import androidx.wear.protolayout.ModifiersBuilders.Clickable
+import androidx.wear.protolayout.ModifiersBuilders.Corner
+import androidx.wear.protolayout.ModifiersBuilders.Modifiers
+import androidx.wear.protolayout.ModifiersBuilders.Padding
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
 import androidx.wear.protolayout.material.ChipColors
@@ -86,9 +93,16 @@ class NativeWearTileService : TileService() {
             )
             .build()
 
-        val titleText = Text.Builder(context, primaryScreen?.title ?: state.appName)
+        val headerLabel = if (primaryScreen != null && primaryScreen.subtitle.isNotBlank()) {
+            primaryScreen.subtitle
+        } else {
+            primaryScreen?.title ?: state.appName
+        }
+
+        val titleText = Text.Builder(context, headerLabel)
             .setTypography(Typography.TYPOGRAPHY_CAPTION1)
             .setColor(argb(theme.accent.toInt()))
+            .setMaxLines(1)
             .build()
 
         val contentColumn = Column.Builder()
@@ -96,38 +110,42 @@ class NativeWearTileService : TileService() {
             .setHorizontalAlignment(HORIZONTAL_ALIGN_CENTER)
 
         if (primaryScreen != null) {
-            if (primaryScreen.subtitle.isNotBlank()) {
-                contentColumn.addContent(
-                    Text.Builder(context, primaryScreen.subtitle)
-                        .setTypography(Typography.TYPOGRAPHY_TITLE3)
-                        .setColor(argb(theme.onSurface.toInt()))
-                        .setMaxLines(1)
-                        .build()
-                )
-                contentColumn.addContent(Spacer.Builder().setHeight(dp(6f)).build())
-            }
-
             when (primaryScreen.type) {
                 "list" -> {
-                    primaryScreen.items.take(3).forEach { item ->
-                        val row = Row.Builder()
-                            .setWidth(wrap())
-                            .addContent(
-                                Text.Builder(context, item.title)
-                                    .setTypography(Typography.TYPOGRAPHY_BODY2)
-                                    .setColor(argb(theme.muted.toInt()))
-                                    .build()
-                            )
-                        if (item.badge.isNotBlank()) {
-                            row.addContent(Spacer.Builder().setWidth(dp(8f)).build())
-                            row.addContent(
-                                Text.Builder(context, item.badge)
-                                    .setTypography(Typography.TYPOGRAPHY_BODY2)
-                                    .setColor(argb(theme.primary.toInt()))
-                                    .build()
-                            )
+                    val items = primaryScreen.items.take(6)
+                    if (items.size <= 3) {
+                        items.forEachIndexed { idx, item ->
+                            if (idx > 0) {
+                                contentColumn.addContent(Spacer.Builder().setHeight(dp(4f)).build())
+                            }
+                            contentColumn.addContent(buildItemCard(context, item, theme, openAppClickable))
                         }
-                        contentColumn.addContent(row.build())
+                    } else {
+                        // Smart 2-column grid (up to 3 rows = 6 items) for round watch screens
+                        val rows = items.chunked(2)
+                        rows.forEachIndexed { rowIdx, pair ->
+                            if (rowIdx > 0) {
+                                contentColumn.addContent(Spacer.Builder().setHeight(dp(4f)).build())
+                            }
+                            val rowBuilder = Row.Builder()
+                                .setWidth(expand())
+                            pair.forEachIndexed { colIdx, item ->
+                                if (colIdx > 0) {
+                                    rowBuilder.addContent(Spacer.Builder().setWidth(dp(4f)).build())
+                                }
+                                rowBuilder.addContent(
+                                    Box.Builder()
+                                        .setWidth(weight(1f))
+                                        .addContent(buildItemCard(context, item, theme, openAppClickable))
+                                        .build()
+                                )
+                            }
+                            if (pair.size == 1) {
+                                rowBuilder.addContent(Spacer.Builder().setWidth(dp(4f)).build())
+                                rowBuilder.addContent(Box.Builder().setWidth(weight(1f)).build())
+                            }
+                            contentColumn.addContent(rowBuilder.build())
+                        }
                     }
                 }
                 "counter" -> {
@@ -159,7 +177,7 @@ class NativeWearTileService : TileService() {
             )
         }
 
-        val actionChip = CompactChip.Builder(context, state.appName, openAppClickable, deviceParams)
+        val actionChip = CompactChip.Builder(context, primaryScreen?.title ?: state.appName, openAppClickable, deviceParams)
             .setChipColors(ChipColors(argb(theme.surface.toInt()), argb(theme.onSurface.toInt())))
             .build()
 
@@ -168,6 +186,67 @@ class NativeWearTileService : TileService() {
             .setPrimaryLabelTextContent(titleText)
             .setContent(contentColumn.build())
             .setPrimaryChipContent(actionChip)
+            .build()
+    }
+
+    private fun buildItemCard(
+        context: Context,
+        item: WearListItem,
+        theme: WearTheme,
+        clickable: Clickable,
+    ): LayoutElementBuilders.LayoutElement {
+        val isHighlighted = item.subtitle.isNotBlank()
+        val modifiers = Modifiers.Builder()
+            .setClickable(clickable)
+            .setBackground(
+                Background.Builder()
+                    .setColor(argb(theme.surface.toInt()))
+                    .setCorner(Corner.Builder().setRadius(dp(10f)).build())
+                    .build()
+            )
+            .setPadding(
+                Padding.Builder()
+                    .setStart(dp(6f))
+                    .setEnd(dp(6f))
+                    .setTop(dp(4f))
+                    .setBottom(dp(4f))
+                    .build()
+            )
+
+        if (isHighlighted) {
+            modifiers.setBorder(
+                Border.Builder()
+                    .setWidth(dp(1.2f))
+                    .setColor(argb(theme.primary.toInt()))
+                    .build()
+            )
+        }
+
+        val inner = Column.Builder()
+            .setWidth(expand())
+            .setHorizontalAlignment(HORIZONTAL_ALIGN_CENTER)
+            .addContent(
+                Text.Builder(context, item.title)
+                    .setTypography(Typography.TYPOGRAPHY_CAPTION2)
+                    .setColor(argb((if (isHighlighted) theme.primary else theme.muted).toInt()))
+                    .setMaxLines(1)
+                    .build()
+            )
+
+        if (item.badge.isNotBlank()) {
+            inner.addContent(
+                Text.Builder(context, item.badge)
+                    .setTypography(Typography.TYPOGRAPHY_CAPTION1)
+                    .setColor(argb((if (isHighlighted) theme.accent else theme.onSurface).toInt()))
+                    .setMaxLines(1)
+                    .build()
+            )
+        }
+
+        return Box.Builder()
+            .setWidth(expand())
+            .setModifiers(modifiers.build())
+            .addContent(inner.build())
             .build()
     }
 }
