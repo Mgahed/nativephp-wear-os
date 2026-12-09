@@ -71,18 +71,17 @@ class PhoneWearListenerService : WearableListenerService() {
             put("sourceNodeId", messageEvent.sourceNodeId)
         }
 
-        val activity = WearOsFunctions.activityRef?.get()
-        if (activity == null || activity.isDestroyed) {
-            enqueuePendingAction(applicationContext, eventPayload)
-            return
-        }
+        enqueuePendingAction(applicationContext, eventPayload)
 
-        Handler(Looper.getMainLooper()).post {
-            NativeActionCoordinator.dispatchEvent(
-                activity,
-                "Mgahed\\NativeWearOs\\Events\\WatchActionReceived",
-                eventPayload.toString(),
-            )
+        val activity = com.nativephp.mobile.ui.MainActivity.instance ?: WearOsFunctions.activityRef?.get()
+        if (activity != null && !activity.isDestroyed) {
+            Handler(Looper.getMainLooper()).post {
+                NativeActionCoordinator.dispatchEvent(
+                    activity,
+                    "Mgahed\\NativeWearOs\\Events\\WatchActionReceived",
+                    eventPayload.toString(),
+                )
+            }
         }
     }
 }
