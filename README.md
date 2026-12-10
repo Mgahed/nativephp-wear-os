@@ -334,7 +334,18 @@ php artisan native-wear-os:install <watch-adb-serial>
 
 # Build and install release APK
 php artisan native-wear-os:install <watch-adb-serial> --release
+
+# Build a signed Wear OS App Bundle (.aab) for Google Play Console (Wear OS track)
+# Uses :app's versionCode + 100000 so it never collides with the phone .aab
+php artisan native-wear-os:bundle --output=dist
 ```
+
+### Publishing to Google Play Console
+
+1. In Google Play Console, enable the Wear OS form factor under **Test and release → Setup → Advanced settings → Form factors → Add form factor → Wear OS**.
+2. Build your phone bundle with `php artisan native:package android --build-type=bundle`.
+3. Build your watch bundle with `php artisan native-wear-os:bundle --output=dist` (outputs `dist/wear-release.aab`, signed with the same `MYAPP_UPLOAD_*` keystore and `applicationId` as `:app`, with a distinct `versionCode`).
+4. Upload `dist/wear-release.aab` to the **Wear OS** release track in Play Console.
 
 ---
 

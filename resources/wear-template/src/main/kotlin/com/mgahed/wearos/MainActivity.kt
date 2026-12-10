@@ -1,15 +1,25 @@
 package com.mgahed.wearos
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Looper
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -84,6 +94,11 @@ import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.Wearable
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -698,6 +713,89 @@ private fun CompassScreenView(
 ) {
     val context = LocalContext.current
     var azimuth by remember { mutableFloatStateOf(0f) }
+    var liveBearing by remember(screen.id, screen.targetBearing) { mutableFloatStateOf(screen.targetBearing) }
+    var liveLabel by remember(screen.id, screen.targetLabel) { mutableStateOf(screen.targetLabel) }
+
+    val hasCoords = screen.targetLat != null && screen.targetLng != null
+    var hasLocationPerm by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        hasLocationPerm = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+    }
+
+    LaunchedEffect(hasCoords, hasLocationPerm) {
+        if (hasCoords && !hasLocationPerm) {
+            permLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                )
+            )
+        }
+    }
+
+    DisposableEffect(context, hasCoords, hasLocationPerm, screen.targetLat, screen.targetLng) {
+        if (!hasCoords || !hasLocationPerm) {
+            return@DisposableEffect onDispose {}
+        }
+
+        val destLat = screen.targetLat!!
+        val destLng = screen.targetLng!!
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+
+        fun applyLocation(loc: Location?) {
+            if (loc == null) return
+            liveBearing = bearingDegrees(loc.latitude, loc.longitude, destLat, destLng)
+            val km = distanceKm(loc.latitude, loc.longitude, destLat, destLng)
+            liveLabel = "${km.roundToInt()} km"
+        }
+
+        @SuppressLint("MissingPermission")
+        val listener = LocationListener { loc -> applyLocation(loc) }
+
+        if (locationManager != null) {
+            runCatching {
+                @SuppressLint("MissingPermission")
+                val lastGps = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                @SuppressLint("MissingPermission")
+                val lastNet = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                applyLocation(lastGps ?: lastNet)
+
+                if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                    @SuppressLint("MissingPermission")
+                    locationManager.requestLocationUpdates(
+                        LocationManager.NETWORK_PROVIDER,
+                        5000L,
+                        50f,
+                        listener,
+                        Looper.getMainLooper(),
+                    )
+                }
+                if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                    @SuppressLint("MissingPermission")
+                    locationManager.requestLocationUpdates(
+                        LocationManager.GPS_PROVIDER,
+                        5000L,
+                        50f,
+                        listener,
+                        Looper.getMainLooper(),
+                    )
+                }
+            }
+        }
+
+        onDispose {
+            runCatching { locationManager?.removeUpdates(listener) }
+        }
+    }
 
     DisposableEffect(context) {
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
@@ -721,7 +819,7 @@ private fun CompassScreenView(
         }
     }
 
-    val relativeAngle = ((screen.targetBearing - azimuth + 540f) % 360f) - 180f
+    val relativeAngle = ((liveBearing - azimuth + 540f) % 360f) - 180f
     val aligned = abs(relativeAngle) <= 10f
     val arrowColor = if (aligned) primaryColor else accentColor
 
@@ -756,14 +854,14 @@ private fun CompassScreenView(
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "${screen.targetBearing.toInt()}°",
+                text = "${liveBearing.toInt()}°",
                 color = onSurfaceColor,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
             )
-            if (screen.targetLabel.isNotBlank()) {
+            if (liveLabel.isNotBlank()) {
                 Text(
-                    text = screen.targetLabel,
+                    text = liveLabel,
                     color = mutedColor,
                     fontSize = 11.sp,
                     textAlign = TextAlign.Center,
@@ -771,6 +869,26 @@ private fun CompassScreenView(
             }
         }
     }
+}
+
+private fun bearingDegrees(fromLat: Double, fromLng: Double, toLat: Double, toLng: Double): Float {
+    val phi1 = Math.toRadians(fromLat)
+    val phi2 = Math.toRadians(toLat)
+    val dLambda = Math.toRadians(toLng - fromLng)
+    val y = sin(dLambda) * cos(phi2)
+    val x = cos(phi1) * sin(phi2) - sin(phi1) * cos(phi2) * cos(dLambda)
+    val deg = (Math.toDegrees(atan2(y, x)) + 360.0) % 360.0
+    return deg.toFloat()
+}
+
+private fun distanceKm(fromLat: Double, fromLng: Double, toLat: Double, toLng: Double): Double {
+    val r = 6371.0
+    val dLat = Math.toRadians(toLat - fromLat)
+    val dLng = Math.toRadians(toLng - fromLng)
+    val a = sin(dLat / 2) * sin(dLat / 2) +
+        cos(Math.toRadians(fromLat)) * cos(Math.toRadians(toLat)) *
+        sin(dLng / 2) * sin(dLng / 2)
+    return 2 * r * atan2(sqrt(a), sqrt((1.0 - a).coerceAtLeast(0.0)))
 }
 
 private fun fetchExistingDataItem(context: Context) {

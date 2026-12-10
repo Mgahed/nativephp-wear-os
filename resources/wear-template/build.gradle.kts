@@ -11,7 +11,7 @@ android {
     defaultConfig {
         applicationId = "{{APPLICATION_ID}}"
         minSdk = 30
-        targetSdk = 34
+        targetSdk = 36
         versionCode = {{VERSION_CODE}}
         versionName = "{{VERSION_NAME}}"
     }

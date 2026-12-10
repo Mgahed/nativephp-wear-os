@@ -12,6 +12,7 @@ class PrepareWearModuleCommand extends Command
         {--build-path= : NativePHP build directory}
         {--plugin-path= : Plugin root directory}
         {--app-id= : Application bundle ID}
+        {--version-code= : Override Wear OS versionCode}
         {--config= : Build config JSON}
         {--plugins= : Plugins JSON}';
 
@@ -33,7 +34,10 @@ class PrepareWearModuleCommand extends Command
 
         $appGradle = $androidRoot.'/app/build.gradle.kts';
         $applicationId = $this->resolveApplicationId($appGradle);
-        $versionCode = $this->resolveVersionCode($appGradle);
+        $overrideVersion = $this->option('version-code') ?? config('native-wear-os.version_code');
+        $versionCode = is_numeric($overrideVersion) && (int) $overrideVersion > 0
+            ? (int) $overrideVersion
+            : $this->resolveVersionCode($appGradle) + 100000;
         $versionName = $this->resolveVersionName($appGradle);
         $appName = (string) (config('native-wear-os.app_name') ?: config('app.name', 'NativePHP Watch'));
 
@@ -153,14 +157,17 @@ class PrepareWearModuleCommand extends Command
 
     private function resolveVersionCode(string $appGradlePath): int
     {
+        $gradleCode = 1;
         if (is_file($appGradlePath)) {
             $content = File::get($appGradlePath);
             if (preg_match('/versionCode\s*=\s*(\d+)/', $content, $matches)) {
-                return (int) $matches[1];
+                $gradleCode = (int) $matches[1];
             }
         }
 
-        return 1;
+        $envCode = (int) (config('nativephp.version_code') ?: env('NATIVEPHP_APP_VERSION_CODE', 0));
+
+        return max($gradleCode, $envCode);
     }
 
     private function resolveVersionName(string $appGradlePath): string

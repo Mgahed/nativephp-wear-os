@@ -3,6 +3,7 @@
 namespace Mgahed\NativeWearOs;
 
 use Illuminate\Support\ServiceProvider;
+use Mgahed\NativeWearOs\Commands\BundleWearAppCommand;
 use Mgahed\NativeWearOs\Commands\InstallWearAppCommand;
 use Mgahed\NativeWearOs\Commands\PrepareWearModuleCommand;
 
@@ -25,6 +26,7 @@ class WearOsServiceProvider extends ServiceProvider
             $this->commands([
                 PrepareWearModuleCommand::class,
                 InstallWearAppCommand::class,
+                BundleWearAppCommand::class,
             ]);
         }
     }

@@ -53,6 +53,8 @@ data class WearScreen(
     val inMenu: Boolean = true,
     val targetBearing: Float = 0f,
     val targetLabel: String = "",
+    val targetLat: Double? = null,
+    val targetLng: Double? = null,
 )
 
 data class WearState(
@@ -179,6 +181,8 @@ object WatchStateStore {
                         inMenu = obj.optBoolean("in_menu", true),
                         targetBearing = obj.optDouble("target_bearing", 0.0).toFloat(),
                         targetLabel = obj.optString("target_label", ""),
+                        targetLat = if (obj.has("target_lat") && !obj.isNull("target_lat")) obj.optDouble("target_lat") else null,
+                        targetLng = if (obj.has("target_lng") && !obj.isNull("target_lng")) obj.optDouble("target_lng") else null,
                     )
                 )
             }

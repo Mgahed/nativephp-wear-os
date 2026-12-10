@@ -13,6 +13,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Watch App Version Code
+    |--------------------------------------------------------------------------
+    |
+    | Override the :wear versionCode (useful when re-uploading to Play Console).
+    | When null, defaults to :app's versionCode + 100000.
+    |
+    */
+    'version_code' => env('WEAR_OS_VERSION_CODE'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Watch Theme Colors (Hex)
     |--------------------------------------------------------------------------
     */
